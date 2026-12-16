@@ -35,7 +35,7 @@ struct NativeEditor: NSViewRepresentable {
         editor.isAutomaticLinkDetectionEnabled = false
         editor.isAutomaticTextCompletionEnabled = false
         editor.insertionPointColor = PaperTheme.accent
-        editor.setAccessibilityLabel("Markdown editor")
+        editor.setAccessibilityLabel(session.isPython ? "Python editor" : "Markdown editor")
         editor.session = session
         editor.string = session.text
         editor.applyTypography(size: fontSize)
@@ -76,6 +76,21 @@ final class TypewriterTextView: NSTextView {
     weak var session: WritingSession?
     private var currentSize: Double?
     private var stroke: KeySound.Stroke?
+
+    override func paste(_ sender: Any?) {
+        guard let session, !session.isPython, let document = session.document,
+              let png = ImageAttachments.pastedPNG(from: .general) else {
+            super.paste(sender)
+            return
+        }
+        let selection = selectedRange()
+        document.pasteImage(png) { [weak self] link in
+            guard let self, NSMaxRange(selection) <= (string as NSString).length else { return }
+            breakUndoCoalescing()
+            insertText(link, replacementRange: selection)
+            breakUndoCoalescing()
+        }
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)

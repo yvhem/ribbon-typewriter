@@ -26,6 +26,7 @@ enum RibbonDefaults {
     static let volume = "soundVolume"
     static let soundStyle = "soundStyle"
     static let fontSize = "editorFontSize"
+    static let sidebarVisible = "workspaceSidebarVisible"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
@@ -36,6 +37,9 @@ enum RibbonDefaults {
 
 struct WritingWindow: View {
     @ObservedObject var session: WritingSession
+    @ObservedObject private var workspace = FolderWorkspace.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(RibbonDefaults.sidebarVisible) private var sidebarVisible = true
     @AppStorage(RibbonDefaults.soundEnabled) private var soundEnabled = true
     @AppStorage(RibbonDefaults.fontSize) private var fontSize = 17.0
 
@@ -45,47 +49,51 @@ struct WritingWindow: View {
                 controls
                 rule
             }
-            GeometryReader { geometry in
-                let current = session.presentation
-                let pending = session.requestedPresentation
-                let frames = PaneFrames(current, size: geometry.size)
-                let nextFrames = PaneFrames(pending ?? current, size: geometry.size)
+            HStack(spacing: 0) {
+                sidebar
 
-                ZStack(alignment: .topLeading) {
-                    NativeEditor(session: session, fontSize: fontSize)
-                        .frame(width: frames.editor.width, height: frames.editor.height)
-                        .opacity(current.usesNativeEditor ? 1 : 0)
-                        .allowsHitTesting(current.usesNativeEditor)
-                        .accessibilityHidden(!current.usesNativeEditor)
+                GeometryReader { geometry in
+                    let current = session.presentation
+                    let pending = session.requestedPresentation
+                    let frames = PaneFrames(current, size: geometry.size)
+                    let nextFrames = PaneFrames(pending ?? current, size: geometry.size)
 
-                    if session.hasLiveSurface {
-                        let size = current.usesLiveEditor ? frames.editor : nextFrames.editor
-                        LiveEditor(session: session, fontSize: fontSize,
-                                   active: current.usesLiveEditor,
-                                   preparing: !current.usesLiveEditor && pending?.usesLiveEditor == true)
-                            .frame(width: size.width, height: size.height)
-                            .opacity(current.usesLiveEditor ? 1 : 0)
-                            .allowsHitTesting(current.usesLiveEditor)
-                            .accessibilityHidden(!current.usesLiveEditor)
-                    }
+                    ZStack(alignment: .topLeading) {
+                        NativeEditor(session: session, fontSize: fontSize)
+                            .frame(width: frames.editor.width, height: frames.editor.height)
+                            .opacity(current.usesNativeEditor ? 1 : 0)
+                            .allowsHitTesting(current.usesNativeEditor)
+                            .accessibilityHidden(!current.usesNativeEditor)
 
-                    if session.hasPreviewSurface {
-                        let frame = current.showsPreview ? frames.preview : nextFrames.preview
-                        MarkdownPreview(session: session, visible: current.showsPreview,
-                                        preparing: !current.showsPreview && pending?.showsPreview == true)
-                            .frame(width: frame.width, height: frame.height)
-                            .offset(x: frame.minX, y: frame.minY)
-                            .opacity(current.showsPreview ? 1 : 0)
-                            .allowsHitTesting(current.showsPreview)
-                            .accessibilityHidden(!current.showsPreview)
-                    }
+                        if session.hasLiveSurface {
+                            let size = current.usesLiveEditor ? frames.editor : nextFrames.editor
+                            LiveEditor(session: session, fontSize: fontSize,
+                                       active: current.usesLiveEditor,
+                                       preparing: !current.usesLiveEditor && pending?.usesLiveEditor == true)
+                                .frame(width: size.width, height: size.height)
+                                .opacity(current.usesLiveEditor ? 1 : 0)
+                                .allowsHitTesting(current.usesLiveEditor)
+                                .accessibilityHidden(!current.usesLiveEditor)
+                        }
 
-                    if let divider = frames.divider {
-                        Rectangle()
-                            .fill(Color(nsColor: PaperTheme.rule))
-                            .frame(width: divider.width, height: divider.height)
-                            .offset(x: divider.minX, y: divider.minY)
-                            .allowsHitTesting(false)
+                        if session.hasPreviewSurface {
+                            let frame = current.showsPreview ? frames.preview : nextFrames.preview
+                            MarkdownPreview(session: session, visible: current.showsPreview,
+                                            preparing: !current.showsPreview && pending?.showsPreview == true)
+                                .frame(width: frame.width, height: frame.height)
+                                .offset(x: frame.minX, y: frame.minY)
+                                .opacity(current.showsPreview ? 1 : 0)
+                                .allowsHitTesting(current.showsPreview)
+                                .accessibilityHidden(!current.showsPreview)
+                        }
+
+                        if let divider = frames.divider {
+                            Rectangle()
+                                .fill(Color(nsColor: PaperTheme.rule))
+                                .frame(width: divider.width, height: divider.height)
+                                .offset(x: divider.minX, y: divider.minY)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
             }
@@ -101,41 +109,58 @@ struct WritingWindow: View {
 
     private var controls: some View {
         ZStack {
-            Picker("Layout", selection: Binding<EditorLayout?>(
-                get: { session.presentation.isPreviewing ? nil : session.presentation.layout },
-                set: { if let layout = $0 { session.showLayout(layout) } }
-            )) {
-                ForEach(EditorLayout.allCases) { layout in
-                    Text(layout.rawValue).tag(Optional(layout))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: 112)
-            .accessibilityLabel("Layout")
-            .zIndex(1)
-
-            HStack(spacing: 9) {
-                Picker("Editing style", selection: Binding(
-                    get: { session.presentation.style }, set: { session.showStyle($0) }
+            if !session.isPython {
+                Picker("Layout", selection: Binding<EditorLayout?>(
+                    get: { session.presentation.isPreviewing ? nil : session.presentation.layout },
+                    set: { if let layout = $0 { session.showLayout(layout) } }
                 )) {
-                    ForEach(EditorStyle.allCases) { style in
-                        Text(style.rawValue).tag(style)
+                    ForEach(EditorLayout.allCases) { layout in
+                        Text(layout.rawValue).tag(Optional(layout))
                     }
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 98)
-                .accessibilityLabel("Editing style")
+                .frame(width: 112)
+                .accessibilityLabel("Layout")
+                .zIndex(1)
+            }
+
+            HStack(spacing: 9) {
+                sidebarButton
+
+                if session.isPython {
+                    Text("Python")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(nsColor: PaperTheme.ink))
+                } else {
+                    Picker("Editing style", selection: Binding(
+                        get: { session.presentation.style }, set: { session.showStyle($0) }
+                    )) {
+                        ForEach([EditorStyle.source, .live]) { style in
+                            Text(style.rawValue).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 98)
+                    .accessibilityLabel("Editing style")
+                }
 
                 Spacer(minLength: 0)
 
-                Toggle("Preview", isOn: Binding(
-                    get: { session.presentation.isPreviewing },
-                    set: { _ in session.togglePreview() }
-                ))
-                .toggleStyle(PreviewToggleStyle())
-                .help("Toggle Preview (⌘3)")
+                if session.isPython {
+                    Toggle("Vim", isOn: $session.vimEnabled)
+                        .toggleStyle(PreviewToggleStyle())
+                        .help("Toggle Vim keybindings")
+                        .disabled(session.presentation.style != .code)
+                } else {
+                    Toggle("Preview", isOn: Binding(
+                        get: { session.presentation.isPreviewing },
+                        set: { _ in session.togglePreview() }
+                    ))
+                    .toggleStyle(PreviewToggleStyle())
+                    .help("Toggle Preview (⌘3)")
+                }
 
                 Button {
                     soundEnabled.toggle()
@@ -156,9 +181,49 @@ struct WritingWindow: View {
         .frame(height: 47)
     }
 
+    private var showsSidebar: Bool {
+        sidebarVisible && workspace.root != nil
+    }
+
+    private var sidebar: some View {
+        let visible = showsSidebar && !session.focusMode
+        return HStack(spacing: 0) {
+            WorkspaceSidebar(workspace: workspace, session: session)
+                .frame(width: WorkspaceSidebar.width)
+            Rectangle().fill(Color(nsColor: PaperTheme.rule)).frame(width: 1)
+        }
+        // Slide the fixed-width list out of view without recreating or resizing it.
+        .frame(width: visible ? WorkspaceSidebar.width + 1 : 0, alignment: .trailing)
+        .clipped()
+        .allowsHitTesting(visible)
+        .accessibilityHidden(!visible)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: visible)
+    }
+
+    private var sidebarButton: some View {
+        let label = showsSidebar ? "Hide Sidebar" : "Show Sidebar"
+        return Button {
+            if workspace.root == nil {
+                workspace.chooseFolder()
+                if workspace.root != nil { sidebarVisible = true }
+            } else {
+                sidebarVisible.toggle()
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color(nsColor: showsSidebar ? PaperTheme.accent : PaperTheme.muted))
+        .accessibilityLabel(label)
+        .help(workspace.root == nil ? "Connect Folder" : "\(label) (⌥⌘B)")
+    }
+
     private var status: some View {
         HStack(spacing: 9) {
-            if !session.focusMode {
+            if !session.focusMode && !session.isPython {
                 Text("\(session.wordCount) \(session.wordCount == 1 ? "word" : "words")")
                 Circle().frame(width: 2, height: 2).accessibilityHidden(true)
                 Text("\(session.characterCount) \(session.characterCount == 1 ? "character" : "characters")")

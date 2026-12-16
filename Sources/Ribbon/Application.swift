@@ -25,16 +25,48 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         installMenu()
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        FolderWorkspace.shared.refresh(reportErrors: false)
+    }
+
     @objc private func showSettings(_ sender: Any?) {
         if settings == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: RibbonSettings()))
             window.title = "Ribbon Settings"
             window.styleMask = [.titled, .closable]
+            window.tabbingMode = .disallowed
             window.center()
             settings = NSWindowController(window: window)
         }
         settings?.showWindow(sender)
         settings?.window?.makeKeyAndOrderFront(sender)
+    }
+
+    @objc private func connectFolder() {
+        FolderWorkspace.shared.chooseFolder()
+        if FolderWorkspace.shared.root != nil {
+            UserDefaults.standard.set(true, forKey: RibbonDefaults.sidebarVisible)
+            if session == nil { NSDocumentController.shared.newDocument(nil) }
+        }
+    }
+
+    @objc private func toggleWorkspace() {
+        guard FolderWorkspace.shared.root != nil else { connectFolder(); return }
+        let defaults = UserDefaults.standard
+        let visible = defaults.object(forKey: RibbonDefaults.sidebarVisible) as? Bool ?? true
+        defaults.set(!visible, forKey: RibbonDefaults.sidebarVisible)
+    }
+
+    @objc private func openJournal() { FolderWorkspace.shared.today(in: RibbonDocument.activeWindow) }
+
+    @objc private func newWindowForTab(_ sender: Any?) {
+        let host = RibbonDocument.activeWindow
+        do {
+            let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(false)
+            (document as? RibbonDocument)?.showInTabs(of: host)
+        } catch {
+            NSApp.presentError(error)
+        }
     }
 
     @objc private func showSource() { session?.showStyle(.source) }
@@ -45,6 +77,13 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
     @objc private func toggleFocus() { session?.toggleFocus() }
     @objc private func insertInlineMath() { session?.insertMath(display: false) }
     @objc private func insertDisplayMath() { session?.insertMath(display: true) }
+
+    @objc private func editPaste(_ sender: Any?) {
+        let paste = { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender) }
+        if session?.liveEditor?.pasteImageFromClipboard(fallback: { _ = paste() }) != true {
+            _ = paste()
+        }
+    }
 
     @objc private func toggleSound() {
         let prefs = UserDefaults.standard
@@ -94,7 +133,7 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         case #selector(showSplit): return validateLayout(.split, item: item)
         case #selector(togglePreview):
             item.state = session?.presentation.isPreviewing == true ? .on : .off
-            return session != nil
+            return session?.isPython == false
         case #selector(toggleFocus):
             item.state = session?.focusMode == true ? .on : .off
             return session != nil
@@ -106,8 +145,12 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
             let redo = item.tag == 1
             item.title = (redo ? manager?.redoMenuItemTitle : manager?.undoMenuItemTitle) ?? (redo ? "Redo" : "Undo")
             return redo ? manager?.canRedo == true : manager?.canUndo == true
-        case #selector(editFind(_:)), #selector(insertInlineMath), #selector(insertDisplayMath):
+        case #selector(insertInlineMath), #selector(insertDisplayMath):
+            return session?.isPython == false
+        case #selector(editFind(_:)):
             return session != nil
+        case #selector(editPaste(_:)):
+            return NSApp.target(forAction: #selector(NSText.paste(_:))) != nil
         default:
             return true
         }
@@ -115,12 +158,12 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
 
     private func validateStyle(_ style: EditorStyle, item: NSMenuItem) -> Bool {
         item.state = session?.presentation.style == style ? .on : .off
-        return session != nil
+        return session?.isPython == false
     }
 
     private func validateLayout(_ layout: EditorLayout, item: NSMenuItem) -> Bool {
         item.state = session?.presentation.layout == layout ? .on : .off
-        return session != nil
+        return session?.isPython == false
     }
 
     private func installMenu() {
@@ -164,6 +207,7 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
 
         let file = menu("File")
         add(file, "New", #selector(NSDocumentController.newDocument(_:)), "n", target: documents)
+        add(file, "New Tab", #selector(newWindowForTab(_:)), "t", target: self)
         add(file, "Open…", #selector(NSDocumentController.openDocument(_:)), "o", target: documents)
         let recents = NSMenu(title: "Open Recent")
         recents.addItem(NSMenuItem(title: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)),
@@ -184,7 +228,7 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         edit.addItem(.separator())
         add(edit, "Cut", #selector(NSText.cut(_:)), "x")
         add(edit, "Copy", #selector(NSText.copy(_:)), "c")
-        add(edit, "Paste", #selector(NSText.paste(_:)), "v")
+        add(edit, "Paste", #selector(editPaste(_:)), "v", target: self)
         add(edit, "Select All", #selector(NSResponder.selectAll(_:)), "a")
         edit.addItem(.separator())
         let find = add(edit, "Find…", #selector(editFind(_:)), "f", target: self)
@@ -199,6 +243,14 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         add(insert, "Inline Equation", #selector(insertInlineMath), "m", modifiers: [.command, .option], target: self)
         add(insert, "Display Equation", #selector(insertDisplayMath), "m",
             modifiers: [.command, .option, .shift], target: self)
+
+        let workspace = menu("Workspace")
+        add(workspace, "Connect Folder…", #selector(connectFolder), target: self)
+        add(workspace, "Toggle Sidebar", #selector(toggleWorkspace), "b",
+            modifiers: [.command, .option], target: self)
+        workspace.addItem(.separator())
+        add(workspace, "Today’s Journal", #selector(openJournal), "j",
+            modifiers: [.command, .shift], target: self)
 
         let view = menu("View")
         add(view, "Editor", #selector(showEditor), "1", target: self)
@@ -220,6 +272,11 @@ final class RibbonDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         let window = menu("Window")
         add(window, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
         add(window, "Zoom", #selector(NSWindow.performZoom(_:)))
+        window.addItem(.separator())
+        add(window, "Show Next Tab", #selector(NSWindow.selectNextTab(_:)), "\t", modifiers: [.control])
+        add(window, "Show Previous Tab", #selector(NSWindow.selectPreviousTab(_:)), "\t",
+            modifiers: [.control, .shift])
+        add(window, "Move Tab to New Window", #selector(NSWindow.moveTabToNewWindow(_:)))
         window.addItem(.separator())
         add(window, "Bring All to Front", #selector(NSApplication.arrangeInFront(_:)))
         NSApp.windowsMenu = window

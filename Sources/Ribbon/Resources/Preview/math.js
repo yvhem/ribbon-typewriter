@@ -99,8 +99,13 @@ window.ribbonMath = (() => {
         markdown.renderer.rules.math_inline = (tokens, index) => renderMath(markdown, tokens[index].content, false, tokens[index].meta.doubled);
         markdown.renderer.rules.math_display = (tokens, index) => renderMath(markdown, tokens[index].content, true) + "\n";
         markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
-            const description = renderer.renderInlineAsText(tokens[index].children, options, env);
-            return '<span class="image-caption">' + markdown.utils.escapeHtml(description || "Image") + "</span>";
+            const token = tokens[index];
+            const description = renderer.renderInlineAsText(token.children, options, env);
+            const label = markdown.utils.escapeHtml(description || "Image");
+            const url = window.ribbonAttachmentURL(token.attrGet("src"));
+            return url
+                ? '<img class="attachment-image" src="' + markdown.utils.escapeHtml(url) + '" alt="' + label + '">'
+                : '<span class="image-caption">' + label + "</span>";
         };
 
         return markdown;

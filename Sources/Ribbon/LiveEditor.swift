@@ -66,6 +66,8 @@ struct LiveEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(AttachmentSchemeHandler(document: session.document),
+                                          forURLScheme: ImageAttachments.scheme)
         configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "ribbonLive")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.underPageBackgroundColor = PaperTheme.paper
@@ -102,6 +104,7 @@ struct LiveEditor: NSViewRepresentable {
         private var active = false
         private var preparing = false
         private var preparationText: String?
+        private var configuredVim: Bool?
 
         init(session: WritingSession) { self.session = session }
 
@@ -122,7 +125,14 @@ struct LiveEditor: NSViewRepresentable {
                 size = fontSize
                 if ready { run("window.ribbonLiveEditor.setSize(size)", ["size": size]) }
             }
+            refreshVim()
             refreshDocument()
+        }
+
+        private func refreshVim() {
+            guard ready, let session, session.isPython, configuredVim != session.vimEnabled else { return }
+            configuredVim = session.vimEnabled
+            run("window.ribbonLiveEditor.setVim(enabled)", ["enabled": session.vimEnabled])
         }
 
         private func refreshDocument() {
@@ -177,6 +187,34 @@ struct LiveEditor: NSViewRepresentable {
             run("window.ribbonLiveEditor.insertMath(display)", ["display": display])
         }
 
+        func pasteImageFromClipboard(fallback: @escaping () -> Void) -> Bool {
+            guard ready, active, let session, !session.isPython, let view,
+                  let responder = view.window?.firstResponder as? NSView,
+                  responder === view || responder.isDescendant(of: view),
+                  let png = ImageAttachments.pastedPNG(from: .general) else { return false }
+            view.callAsyncJavaScript("return window.ribbonLiveEditor.pasteTarget()", arguments: [:], in: nil, in: .page) {
+                [weak self] result in
+                guard let self, case let .success(value) = result, let selection = range(value) else {
+                    fallback()
+                    return
+                }
+                pasteImage(png, at: selection)
+            }
+            return true
+        }
+
+        private func pasteImage(_ png: Data, at selection: NSRange) {
+            guard active, let session, !session.isPython, let document = session.document,
+                  source.text == session.text, let originalRange = source.original(selection) else { return }
+            let originalText = source.text
+            document.pasteImage(png) { [weak session] link in
+                guard let session, session.text == originalText else { return }
+                let cursor = NSRange(location: selection.location + link.utf16.count, length: 0)
+                session.applyLiveEdits([SourceEdit(range: originalRange, text: link)], before: selection, after: cursor)
+                session.focusEditor()
+            }
+        }
+
         func command(_ action: String) {
             run("await window.ribbonLiveEditor.command(action)", ["action": action])
         }
@@ -192,13 +230,17 @@ struct LiveEditor: NSViewRepresentable {
             generation += 1
             var arguments = documentArguments()
             arguments["size"] = size
+            arguments["python"] = session.isPython
+            arguments["vimEnabled"] = session.vimEnabled
+            configuredVim = session.vimEnabled
             webView.callAsyncJavaScript(
-                "window.ribbonLiveEditor.start(source, generation, selection, size); await window.ribbonWaitForPaint()",
+                "window.ribbonLiveEditor.start(source, generation, selection, size, python, vimEnabled); await window.ribbonWaitForPaint()",
                 arguments: arguments, in: nil, in: .page
             ) { [weak self] result in
                 guard let self else { return }
                 if case .success = result {
                     ready = true
+                    refreshVim()
                     if preparing, self.session?.text == initialText {
                         preparationText = initialText
                         self.session?.liveSurfacePrepared(source: initialText)
@@ -274,10 +316,13 @@ struct LiveEditor: NSViewRepresentable {
                 replyHandler(nil, nil)
             case "undo", "redo":
                 if let selection = range(payload["selection"]) { session.liveSelection = selection }
-                if kind == "undo" {
-                    session.document?.undoManager?.undo()
-                } else {
-                    session.document?.undoManager?.redo()
+                if let manager = session.document?.undoManager {
+                    let count = max(1, payload["count"] as? Int ?? 1)
+                    let isUndo = kind == "undo"
+                    for _ in 0..<count {
+                        guard isUndo ? manager.canUndo : manager.canRedo else { break }
+                        if isUndo { manager.undo() } else { manager.redo() }
+                    }
                 }
                 source = LiveEditorSource(session.text)
                 replyHandler(documentArguments(), nil)
@@ -286,6 +331,15 @@ struct LiveEditor: NSViewRepresentable {
                 replyHandler(nil, nil)
                 leaving = false
                 session.completeLiveTransition()
+            case "save":
+                session.document?.save(nil)
+                replyHandler(nil, nil)
+            case "pasteImage":
+                if !session.isPython, let selection = range(payload["selection"]),
+                   let png = ImageAttachments.pastedPNG(from: .general) {
+                    pasteImage(png, at: selection)
+                }
+                replyHandler(nil, nil)
             case "escape":
                 if let selection = range(payload["selection"]) { session.liveSelection = selection }
                 if session.focusMode { session.toggleFocus() }

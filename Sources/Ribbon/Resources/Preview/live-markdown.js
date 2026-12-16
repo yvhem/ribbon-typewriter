@@ -28,6 +28,7 @@ window.ribbonMarkdown = (() => {
         const lineStyles = new Map();
         const spans = [];
         const markers = [];
+        const images = [];
         function addLine(position, style) {
             const classes = lineStyles.get(position) ?? new Set();
             classes.add(style);
@@ -68,6 +69,14 @@ window.ribbonMarkdown = (() => {
                     hide(from, afterSpace(to, line.to), line);
                 } else if (name === "ListMark" && /^[-+*]$/.test(source.slice(from, to))) {
                     hide(from, to, doc.lineAt(from), true);
+                } else if (name === "Image") {
+                    const path = node.getChild("URL");
+                    const url = path && window.ribbonAttachmentURL(source.slice(path.from, path.to));
+                    const [opening, closing] = node.getChildren("LinkMark");
+                    if (url && opening && closing) {
+                        const label = source.slice(opening.to, closing.from) || "Image";
+                        images.push({ from, to, widget: new AttachmentImage(url, label) });
+                    }
                 } else if (name === "Link" && node.getChild("URL")) {
                     const [opening, closingLabel] = node.getChildren("LinkMark");
                     if (!opening || !closingLabel || closingLabel.from <= opening.to) return;
@@ -86,7 +95,7 @@ window.ribbonMarkdown = (() => {
 
         const lines = Array.from(lineStyles, ([position, classes]) =>
             Decoration.line({ class: Array.from(classes).join(" ") }).range(position));
-        return { lines, spans, markers };
+        return { lines, spans, markers, images };
     }
 
     class ListBullet extends WidgetType {
@@ -99,11 +108,42 @@ window.ribbonMarkdown = (() => {
         }
     }
 
+    class AttachmentImage extends WidgetType {
+        constructor(url, label) {
+            super();
+            this.url = url;
+            this.label = label;
+        }
+        eq(other) { return this.url === other.url && this.label === other.label; }
+        toDOM(editor) {
+            const image = document.createElement("img");
+            image.className = "attachment-image";
+            image.alt = this.label;
+            image.title = "Click to edit the image link";
+            image.addEventListener("load", () => editor.requestMeasure());
+            image.addEventListener("mousedown", event => {
+                if (event.button !== 0 || event.shiftKey) return;
+                event.preventDefault();
+                const position = editor.posAtDOM(image) + 2;
+                editor.dispatch({ selection: { anchor: position } });
+                editor.focus();
+            });
+            image.src = this.url;
+            return image;
+        }
+    }
+
     const hideMarker = Decoration.replace({ inclusive: false });
     const replaceBullet = Decoration.replace({ widget: new ListBullet(), inclusive: false });
 
     function decorations(format, selection) {
         const visible = [...format.lines, ...format.spans];
+        for (const { from, to, widget } of format.images) {
+            const editing = selection.ranges.some(range => range.empty
+                ? from < range.head && range.head < to
+                : from < range.to && range.from < to);
+            if (!editing) visible.push(Decoration.replace({ widget }).range(from, to));
+        }
         for (const { from, to, scope, bullet } of format.markers) {
             const active = selection.ranges.some(range => range.empty
                 ? range.head >= scope.from && range.head <= scope.to

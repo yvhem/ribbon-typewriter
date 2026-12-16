@@ -12,6 +12,8 @@ struct MarkdownPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(AttachmentSchemeHandler(document: session.document),
+                                          forURLScheme: ImageAttachments.scheme)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.setAccessibilityLabel("Rendered Markdown")
         view.underPageBackgroundColor = PaperTheme.paper

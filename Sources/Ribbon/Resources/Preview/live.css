@@ -65,3 +65,32 @@ body {
 }
 .md-bullet { color: var(--accent); }
 .md-rule { border-block-end: 1px solid var(--rule); }
+
+.code-editor .cm-content {
+    flex: 1 0 auto !important;
+    width: auto;
+    margin-inline: 0 !important;
+    padding: 16px 20px 48px !important;
+}
+.code-editor .cm-content,
+.code-editor .cm-lineNumbers {
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: var(--editor-size, 17px);
+    line-height: 1.5;
+}
+.code-editor .cm-gutters {
+    background: var(--paper);
+    color: var(--muted);
+    border-color: var(--rule);
+}
+.code-editor .cm-lineNumbers .cm-gutterElement { padding-inline: 10px; }
+.code-editor .cm-vim-panel {
+    padding: 4px 10px;
+    color: var(--muted);
+    font: 12px ui-monospace, Menlo, monospace;
+}
+.code-editor .tok-keyword { color: light-dark(#823f8e, #d9a4e8); }
+.code-editor .tok-string { color: light-dark(#416932, #b4cc8b); }
+.code-editor .tok-number, .code-editor .tok-bool { color: var(--accent); }
+.code-editor .tok-definition { color: light-dark(#285c86, #9cc9ec); }
+.code-editor .tok-comment { color: var(--muted); font-style: italic; }

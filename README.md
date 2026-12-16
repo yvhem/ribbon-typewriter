@@ -8,15 +8,39 @@ Under **Mechanical Keyboards** in the Sound menu, **Rainy 75 (Creamy)** offers r
 
 ## Run
 
-Download **Ribbon-macOS.zip** from [GitHub Releases](https://github.com/yvhem/ribbon-typewriter/releases/latest), unzip it, and move **Ribbon.app** to Applications. Ribbon targets macOS 14 or later and ships as a universal build for Apple silicon and Intel. The release is ad-hoc signed and has no Apple notarization. If macOS blocks it on your machine, build it locally using the steps below.
+Download **Ribbon-macOS.zip** from the [macOS release](https://github.com/yvhem/ribbon-typewriter/releases/tag/v1.0.0), unzip it, and move **Ribbon.app** to Applications. Ribbon targets macOS 14 or later and ships as a universal build for Apple silicon and Intel. The release is ad-hoc signed and has no Apple notarization. If macOS blocks it on your machine, build it locally using the steps below.
 
 Choose **File → Open** and select **Sample.md**, then use **⌘2** to see the source and rendered page side by side. Documents are ordinary UTF-8 Markdown files. Name and place a new file with **⌘S**. Named documents autosave in place after edits, and macOS handles recovery for untitled drafts.
+
+## Ubuntu
+
+The Ubuntu edition uses GTK and the same offline editor, Markdown and LaTeX renderer, and typing-sound library as the macOS edition. Download the `.deb` from the [Ubuntu release](https://github.com/yvhem/ribbon-typewriter/releases/tag/v1.4.0), install it with APT, and open **Ribbon** from the application launcher. The package uses the system's Python, GTK, and WebKit, so you can use the same installer on Intel/AMD and ARM machines.
+
+```sh
+sudo apt install ./ribbon_1.4-1_all.deb
+```
+
+See the [Ubuntu guide](Linux/README.md) for compatibility, keyboard shortcuts, and instructions to build the package from source.
+
+## Workspace and tabs
+
+Choose **Workspace → Connect Folder…** to browse notes in the sidebar. Notes created or opened from the sidebar appear as tabs in the current window. Click a tab to switch to it or press **⌘W** to close it. **⌘T** opens a blank tab.
 
 ## Editing styles and layouts
 
 **Source** shows plain Markdown. **Live** renders headings, emphasis, blockquotes, links, unordered-list markers, inline code, and equations in the editor. Move into a styled span or line to reveal its Markdown markers. Click a rendered equation to edit its LaTeX.
 
 Both styles offer **Editor** and **Split**. Split pairs the chosen editor with the rendered document. Use the separate **Preview** button for a reading view, and click it again to return to the previous layout. The bottom-right button enters or exits Focus Mode.
+
+### Images
+
+Press **⌘V** to paste a copied image or screenshot into a Markdown note. Ribbon saves a PNG in an `attachments` folder beside the note and inserts a relative Markdown link. The first paste into an untitled note opens the Save dialog. **Live** and **Preview** display local attachments, and you can click an image in Live to edit its Markdown link.
+
+## Python and Vim
+
+Open a UTF-8 `.py` file or choose **New Python File…** in the workspace sidebar. Python files have syntax coloring, line numbers, four-space indentation, and the same typing sounds as notes. The **Vim** button toggles the bundled Vim keybindings. Press **i** to insert, **Esc** to return to Normal mode, and **v** for Visual mode. You can save with **:w** or **⌘S**.
+
+Ribbon uses the [CodeMirror Vim extension](https://github.com/replit/codemirror-vim) for editing and its [Python parser](https://code.haverbeke.berlin/codemirror/lang-python) for highlighting. Run Python scripts separately in your terminal.
 
 ## Equations
 
@@ -28,13 +52,15 @@ $$
 $$
 ```
 
-Display blocks also accept `\[` and `\]`. Dollar signs meant as text can be written as `\$`. Math inside Markdown code spans and fenced code remains literal. Invalid TeX appears in a different color in the preview, with the parser message available on hover. See the [KaTeX supported functions](https://katex.org/docs/supported.html) for syntax. The preview runs offline and shows Markdown image descriptions as text. Web and email links open in the default app when clicked.
+Display blocks also accept `\[` and `\]`. Dollar signs meant as text can be written as `\$`. Math inside Markdown code spans and fenced code remains literal. Invalid TeX appears in a different color in the preview, with the parser message available on hover. See the [KaTeX supported functions](https://katex.org/docs/supported.html) for syntax. The preview runs offline and shows remote image descriptions as text. Web and email links open in the default app when clicked.
 
 ## Shortcuts
 
 | Action | Shortcut |
 | --- | --- |
 | New / Open / Save | ⌘N / ⌘O / ⌘S |
+| New Tab / Close Tab | ⌘T / ⌘W |
+| Next / Previous Tab | ⌃Tab / ⌃⇧Tab |
 | Undo / Redo / Find | ⌘Z / ⇧⌘Z / ⌘F |
 | Editor / Split / Toggle Preview | ⌘1 / ⌘2 / ⌘3 |
 | Source / Live | ⌥⌘4 / ⌘4 |

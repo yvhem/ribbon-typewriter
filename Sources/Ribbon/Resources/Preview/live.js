@@ -2,19 +2,34 @@
 
 (() => {
     const {
-        Annotation, Decoration, EditorSelection, EditorState, EditorView, StateField, WidgetType,
-        closeSearchPanel, defaultKeymap, findNext, findPrevious, keymap, openSearchPanel, search
+        Annotation, Compartment, Decoration, EditorSelection, EditorState, EditorView, StateField, WidgetType,
+        closeSearchPanel, defaultKeymap, findNext, findPrevious, keymap, openSearchPanel, search,
+        classHighlighter, history, indentUnit, indentWithTab, lineNumbers, pythonLanguage,
+        redo, syntaxHighlighting, undo, Vim, vim
     } = RibbonEditor;
     const markdown = window.ribbonMath.createMarkdown();
     const fromApp = Annotation.define();
+    const codeFont = new Compartment();
+    const markdownStyle = new Compartment();
+    const vimMode = new Compartment();
+    const vimBindings = vim({ status: true });
     let view;
+    let codeEditor = false;
     let generation = 0;
     let waiting = false;
     let lastKey;
+    const linux = window.ribbonLinux === true;
 
     function send(message) {
+        if (linux) return Promise.resolve(window.webkit.messageHandlers.ribbonLinux.postMessage(JSON.stringify(message)));
         return window.webkit.messageHandlers.ribbonLive.postMessage({ ...message, generation });
     }
+
+    Vim.defineEx("write", "w", () => send({ kind: "save" }).catch(console.error));
+    Vim.defineEx("undo", "u", () => command("undo"));
+    Vim.defineEx("redo", "red", () => command("redo"));
+    Vim.defineAction("undo", (_, args) => command("undo", args.repeat));
+    Vim.defineAction("redo", (_, args) => command("redo", args.repeat));
 
     function equations(source, previous = new Map()) {
         const lineStarts = [0];
@@ -147,10 +162,10 @@
                 changes.push({ from, to, text: insert.toString() });
             });
             send({
-                kind: "edit", changes,
+                kind: "edit", changes, source: linux ? transaction.newDoc.toString() : undefined,
                 before: range(transaction.startState.selection), after: range(transaction.newSelection),
                 stroke: lastKey && performance.now() - lastKey.time < 160
-                    && (transaction.isUserEvent("input") || transaction.isUserEvent("delete"))
+                    && (codeEditor || transaction.isUserEvent("input") || transaction.isUserEvent("delete"))
                     && !transaction.isUserEvent("input.paste") ? lastKey.stroke : ""
             }).catch(console.error);
             lastKey = undefined;
@@ -171,11 +186,16 @@
         });
     }
 
-    async function command(kind) {
+    async function command(kind, count = 1) {
         if (waiting || !view) return;
+        if (linux && (kind === "undo" || kind === "redo")) {
+            const action = kind === "undo" ? undo : redo;
+            while (count-- > 0 && action(view)) {}
+            return;
+        }
         waiting = true;
         try {
-            const answer = await send({ kind, selection: range(view.state.selection) });
+            const answer = await send({ kind, count, selection: range(view.state.selection) });
             if (answer?.source !== undefined) setDocument(answer.source, answer.generation, answer.selection);
         } catch (error) {
             console.error(error);
@@ -201,43 +221,92 @@
         view.focus();
     }
 
-    function start(source, nextGeneration, selection, fontSize) {
+    function setVim(enabled) {
+        if (!view || !codeEditor) return;
+        view.dispatch({ effects: vimMode.reconfigure(enabled ? vimBindings : []) });
+        view.focus();
+    }
+
+    function setRendered(enabled) {
+        if (!view || codeEditor) return;
+        view.dispatch({ effects: markdownStyle.reconfigure(enabled ? renderingField : []) });
+    }
+
+    function insertAttachment(link, selection) {
+        if (!view || codeEditor) return;
+        const { from, to } = selection ?? range(view.state.selection);
+        if (from < 0 || from > to || to > view.state.doc.length) return;
+        view.dispatch({
+            changes: { from, to, insert: link },
+            selection: { anchor: from + link.length },
+            userEvent: "input.paste",
+            scrollIntoView: true
+        });
+        view.focus();
+    }
+
+    function captureTypingSound(event) {
+        if (event.metaKey || event.ctrlKey || event.isComposing || !event.target.closest(".cm-content")) return;
+        const stroke = ({ Enter: "returnKey", Backspace: "backspace", Delete: "backspace", " ": "space" })[event.key]
+            ?? (event.key.length === 1 ? "key" : "");
+        lastKey = stroke ? { stroke, time: performance.now() } : undefined;
+    }
+
+    function pasteTarget() {
+        if (codeEditor || !view || !view.contentDOM.contains(document.activeElement)) return null;
+        return range(view.state.selection);
+    }
+
+    function pasteAttachment(event) {
+        const selection = pasteTarget();
+        if (!selection || !Array.from(event.clipboardData?.items ?? []).some(item => item.type.startsWith("image/"))) return;
+        event.preventDefault();
+        send({ kind: "pasteImage", selection }).catch(console.error);
+    }
+
+    function start(source, nextGeneration, selection, fontSize, python, vimEnabled, rendered = true) {
         if (view) {
             setDocument(source, nextGeneration, selection);
             return;
         }
         generation = nextGeneration;
+        codeEditor = python;
+        const parent = document.getElementById("editor");
+        if (python) {
+            parent.classList.add("code-editor");
+            parent.setAttribute("aria-label", "Python Code");
+            document.title = "Python Code";
+        }
+        parent.addEventListener("keydown", captureTypingSound, { capture: true });
+        if (!python) parent.addEventListener("paste", pasteAttachment, { capture: true });
         view = new EditorView({
-            parent: document.getElementById("editor"),
+            parent,
             doc: source,
             selection: EditorSelection.single(Math.min(selection.from, source.length), Math.min(selection.to, source.length)),
             extensions: [
-                renderingField,
-                EditorView.lineWrapping,
+                python ? [
+                    pythonLanguage, syntaxHighlighting(classHighlighter), lineNumbers(),
+                    indentUnit.of("    "), EditorState.tabSize.of(4),
+                    codeFont.of([]),
+                    vimMode.of(vimEnabled ? vimBindings : [])
+                ] : [markdownStyle.of(rendered ? renderingField : []), EditorView.lineWrapping],
+                linux ? history() : [],
                 EditorView.contentAttributes.of({
-                    "aria-label": "Live Markdown editor",
+                    "aria-label": python ? "Python code editor" : "Live Markdown editor",
                     spellcheck: "false", autocapitalize: "off", autocorrect: "off"
                 }),
                 EditorState.changeFilter.of(transaction => !waiting || transaction.annotation(fromApp) === true),
                 EditorView.updateListener.of(record),
-                EditorView.domEventHandlers({
-                    keydown(event) {
-                        if (!event.metaKey && !event.ctrlKey && !event.isComposing) {
-                            const stroke = ({ Enter: "returnKey", Backspace: "backspace", Delete: "backspace", " ": "space" })[event.key]
-                                ?? (event.key.length === 1 ? "key" : "");
-                            lastKey = stroke ? { stroke, time: performance.now() } : undefined;
-                        }
-                        return false;
-                    }
-                }),
                 search({ top: true }),
                 keymap.of([
                     { key: "Mod-z", run: () => { command("undo"); return true; } },
                     { key: "Mod-Shift-z", run: () => { command("redo"); return true; } },
+                    ...(linux ? [{ key: "Mod-y", run: () => { command("redo"); return true; } }] : []),
                     { key: "Mod-f", run: openSearchPanel },
                     { key: "Mod-g", run: findNext },
                     { key: "Mod-Shift-g", run: findPrevious },
                     { key: "Escape", run: editor => closeSearchPanel(editor) || (command("escape"), true) },
+                    ...(python ? [indentWithTab] : []),
                     ...defaultKeymap
                 ])
             ]
@@ -246,11 +315,19 @@
     }
 
     function setSize(size) {
-        document.documentElement.style.setProperty("--editor-size", size + "px");
+        const fontSize = size + "px";
+        if (codeEditor) {
+            // A theme change tells CodeMirror to remeasure lines and reposition the gutter.
+            view.dispatch({ effects: codeFont.reconfigure(EditorView.theme({
+                "&": { "--editor-size": fontSize }
+            })) });
+        } else {
+            document.documentElement.style.setProperty("--editor-size", fontSize);
+        }
     }
 
     window.ribbonLiveEditor = {
-        start, setDocument, setSize, insertMath, command,
+        start, setDocument, setSize, insertMath, command, setVim, pasteTarget, setRendered, insertAttachment,
         focus: () => view?.focus(),
         find: action => view && ({ show: openSearchPanel, next: findNext, previous: findPrevious })[action]?.(view),
         finish: () => view ? command("leave") : Promise.resolve()

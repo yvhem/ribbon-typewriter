@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
 
-enum EditorStyle: String, CaseIterable, Identifiable {
+enum EditorStyle: String, Identifiable {
     case source = "Source"
     case live = "Live"
+    case code = "Code"
 
     var id: Self { self }
 }
@@ -21,7 +22,7 @@ struct EditorPresentation {
     var isPreviewing = false
 
     var showsPreview: Bool { isPreviewing || layout == .split }
-    var usesLiveEditor: Bool { style == .live && !isPreviewing }
+    var usesLiveEditor: Bool { style != .source && !isPreviewing }
     var usesNativeEditor: Bool { style == .source && !isPreviewing }
 }
 
@@ -32,6 +33,8 @@ final class WritingSession: ObservableObject {
     @Published private(set) var requestedPresentation: EditorPresentation?
     @Published private(set) var hasLiveSurface = false
     @Published private(set) var hasPreviewSurface = false
+    @Published private(set) var isPython = false
+    @Published var vimEnabled = true
     @Published private(set) var wordCount = 0
     @Published private(set) var characterCount = 0
 
@@ -44,6 +47,7 @@ final class WritingSession: ObservableObject {
     private var viewBeforeFocus: (layout: EditorLayout, isPreviewing: Bool)?
     private var pendingMathInsertion: Bool?
     weak var document: RibbonDocument?
+    @MainActor var documentWindow: NSWindow? { document?.windowControllers.first?.window }
     private var countTask: Task<Void, Never>?
 
     func updateText(_ source: String) {
@@ -59,12 +63,19 @@ final class WritingSession: ObservableObject {
     }
 
     @MainActor func showStyle(_ style: EditorStyle) {
+        guard isPython == (style == .code) else { return }
         var next = requestedPresentation ?? presentation
         next.style = style
         show(next)
     }
 
+    @MainActor func configureForPython() {
+        isPython = true
+        showStyle(.code)
+    }
+
     @MainActor func showLayout(_ layout: EditorLayout) {
+        guard !isPython else { return }
         var next = requestedPresentation ?? presentation
         next.layout = layout
         next.isPreviewing = false
@@ -73,6 +84,7 @@ final class WritingSession: ObservableObject {
     }
 
     @MainActor func togglePreview() {
+        guard !isPython else { return }
         var next = requestedPresentation ?? presentation
         next.isPreviewing.toggle()
         if next.isPreviewing { focusMode = false }
@@ -180,6 +192,7 @@ final class WritingSession: ObservableObject {
     }
 
     @MainActor func insertMath(display: Bool) {
+        guard !isPython else { return }
         if presentation.isPreviewing, presentation.style == .live {
             pendingMathInsertion = display
             showLayout(.editor)
@@ -207,7 +220,9 @@ final class WritingSession: ObservableObject {
     @MainActor func recoverFromLiveEditorFailure() {
         pendingMathInsertion = nil
         if presentation.usesLiveEditor || requestedPresentation?.usesLiveEditor == true {
-            showStyle(.source)
+            var next = requestedPresentation ?? presentation
+            next.style = .source
+            show(next)
         }
         hasLiveSurface = false
     }
@@ -255,7 +270,9 @@ final class WritingSession: ObservableObject {
 @objc(RibbonDocument)
 final class RibbonDocument: NSDocument {
     let session = WritingSession()
+    private var pendingImagePaste: (() -> Void)?
     private static let markdownType = "net.daringfireball.markdown"
+    private static let pythonType = "public.python-script"
 
     override init() {
         super.init()
@@ -265,10 +282,23 @@ final class RibbonDocument: NSDocument {
 
     override class var autosavesInPlace: Bool { true }
 
+    static var activeWindow: NSWindow? {
+        if let window = NSApp.keyWindow,
+           NSDocumentController.shared.document(for: window) is RibbonDocument {
+            return window
+        }
+        return (NSDocumentController.shared.currentDocument as? RibbonDocument)?.windowForSheet
+    }
+
     override func makeWindowControllers() {
+        if fileType == Self.pythonType || fileURL?.pathExtension.lowercased() == "py" {
+            session.configureForPython()
+        }
         let content = NSHostingController(rootView: WritingWindow(session: session))
         let window = NSWindow(contentViewController: content)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.tabbingIdentifier = "Ribbon Document"
+        window.tabbingMode = .preferred
         window.titlebarAppearsTransparent = true
         window.backgroundColor = PaperTheme.paper
         window.setContentSize(NSSize(width: 900, height: 670))
@@ -280,8 +310,48 @@ final class RibbonDocument: NSDocument {
         session.focusEditor()
     }
 
+    func showInTabs(of host: NSWindow?) {
+        if windowControllers.isEmpty {
+            makeWindowControllers()
+            if let host, let window = windowControllers.first?.window,
+               NSDocumentController.shared.document(for: host) is RibbonDocument {
+                host.addTabbedWindow(window, ordered: .above)
+            }
+        }
+        if let window = windowControllers.first?.window {
+            window.tabGroup?.selectedWindow = window
+        }
+        showWindows()
+    }
+
+    func pasteImage(_ png: Data, insert: @escaping (String) -> Void) {
+        guard pendingImagePaste == nil else { return }
+        let paste = { [weak self] in
+            guard let self, let fileURL else { return }
+            do {
+                insert(try ImageAttachments.store(png, beside: fileURL))
+                FolderWorkspace.shared.refresh(reportErrors: false)
+            } catch {
+                presentError(error)
+            }
+        }
+        if fileURL == nil {
+            pendingImagePaste = paste
+            save(withDelegate: self, didSave: #selector(didSaveForImagePaste(_:success:context:)), contextInfo: nil)
+        } else {
+            paste()
+        }
+    }
+
+    @objc private func didSaveForImagePaste(_ document: NSDocument, success: Bool, context: UnsafeMutableRawPointer?) {
+        let paste = pendingImagePaste
+        pendingImagePaste = nil
+        if success { paste?() }
+    }
+
     override func fileNameExtension(forType typeName: String, saveOperation: NSDocument.SaveOperationType) -> String? {
         if typeName == Self.markdownType || typeName == "Markdown" { return "md" }
+        if typeName == Self.pythonType || typeName == "Python" { return "py" }
         return super.fileNameExtension(forType: typeName, saveOperation: saveOperation)
     }
 

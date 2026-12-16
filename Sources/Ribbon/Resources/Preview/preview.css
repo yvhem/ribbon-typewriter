@@ -48,4 +48,5 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 1.7em 0; }
 .katex-display { overflow: auto hidden; padding: .35em 0; margin: .65em 0 1em; }
 .empty { color: var(--muted); font-style: italic; }
 .image-caption { color: var(--muted); font-style: italic; }
+.attachment-image { max-width: 100%; height: auto; vertical-align: middle; }
 .math-error { color: var(--error); }
