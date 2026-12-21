@@ -31,24 +31,31 @@
     Vim.defineAction("undo", (_, args) => command("undo", args.repeat));
     Vim.defineAction("redo", (_, args) => command("redo", args.repeat));
 
-    function equations(source, previous = new Map()) {
+    function parseBlocks(source, previous = new Map()) {
         const lineStarts = [0];
         for (let position = source.indexOf("\n"); position !== -1; position = source.indexOf("\n", position + 1)) {
             lineStarts.push(position + 1);
         }
         const environment = {};
-        const blocks = [];
-        markdown.block.parse(source, markdown, environment, blocks);
+        const blocks = markdown.parse(source, environment);
         const matches = [];
+        const tables = [];
         const rendered = new Map();
-        for (const block of blocks) {
+        for (let index = 0; index < blocks.length; index++) {
+            const block = blocks[index];
             if (!block.map) continue;
             const [start, end] = block.map;
             const from = lineStarts[start];
             const to = end < lineStarts.length ? lineStarts[end] - 1 : source.length;
-            if (block.type === "math_display") {
+            if (block.type === "table_open") {
+                let close = index + 1;
+                while (blocks[close].type !== "table_close") close++;
+                const html = markdown.renderer.render(blocks.slice(index, close + 1), markdown.options, environment);
+                tables.push({ from, to, widget: new TableWidget(html) });
+                index = close;
+            } else if (block.type === "math_display") {
                 matches.push({ from, to, source: block.content, block: true, doubled: false, editOffset: from });
-            } else if (block.type === "inline" || block.type === "table_open") {
+            } else if (block.type === "inline") {
                 const tokens = [];
                 markdown.inline.parse(source.slice(from, to), markdown, environment, tokens);
                 for (const token of tokens) {
@@ -74,11 +81,19 @@
             equation.render = result;
         }
         matches.sort((a, b) => a.from - b.from);
-        return { matches, rendered };
+        return { matches, rendered, tables };
     }
 
     function decorate(document, state) {
         const ranges = window.ribbonMarkdown.decorations(document.formatting, state.selection);
+        for (const { from, to, widget } of document.tables) {
+            const editing = state.selection.ranges.some(range => range.empty
+                ? from < range.head && range.head < to
+                : from < range.to && range.from < to);
+            if (!editing) {
+                ranges.push(Decoration.replace({ widget, block: true, inclusive: false }).range(from, to));
+            }
+        }
         const { matches } = document;
         for (const equation of matches) {
             const { from, to, block, render } = equation;
@@ -97,6 +112,43 @@
             }
         }
         return Decoration.set(ranges, true);
+    }
+
+    class TableWidget extends WidgetType {
+        constructor(html) {
+            super();
+            this.html = html;
+        }
+        eq(other) { return this.html === other.html; }
+        toDOM(editor) {
+            const container = document.createElement("div");
+            container.className = "live-table";
+            container.innerHTML = this.html;
+            container.title = "Click to edit the Markdown table";
+            container.tabIndex = 0;
+            container.setAttribute("aria-label", "Markdown table. Press Enter to edit.");
+            const edit = (row = 0) => {
+                const doc = editor.state.doc;
+                const header = doc.lineAt(editor.posAtDOM(container));
+                const line = doc.line(header.number + row + (row > 0 ? 1 : 0));
+                editor.dispatch({ selection: { anchor: Math.min(line.from + 1, line.to) }, scrollIntoView: true });
+                editor.focus();
+            };
+            container.addEventListener("mousedown", event => {
+                if (event.button !== 0 || event.shiftKey) return;
+                const row = event.target.closest("tr");
+                if (!row) return;
+                event.preventDefault();
+                edit(row.rowIndex);
+            });
+            container.addEventListener("keydown", event => {
+                if (event.key !== "Enter" || event.target !== container) return;
+                event.preventDefault();
+                edit();
+            });
+            container.addEventListener("load", () => editor.requestMeasure(), true);
+            return container;
+        }
     }
 
     class EquationWidget extends WidgetType {
@@ -129,10 +181,10 @@
 
     function parseDocument(state, previous) {
         const source = state.doc.toString();
-        const equationsFound = equations(source, previous);
+        const blocks = parseBlocks(source, previous);
         return {
-            ...equationsFound,
-            formatting: window.ribbonMarkdown.formatting(state.doc, source, equationsFound.matches)
+            ...blocks,
+            formatting: window.ribbonMarkdown.formatting(state.doc, source, blocks.matches, blocks.tables)
         };
     }
 

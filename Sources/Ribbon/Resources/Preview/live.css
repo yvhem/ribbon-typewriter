@@ -40,6 +40,9 @@ body {
 .live-equation-block { overflow-x: auto; padding: 0 0 2px; }
 .live-equation-block .katex-display { margin: .48em 0; overflow: visible; }
 .live-equation-invalid { text-decoration: underline dotted var(--error); text-underline-offset: .24em; }
+.live-table { overflow-x: auto; margin-block: .35em; }
+.live-table table { display: table; width: max-content; margin: 0; }
+.live-table th { background: var(--wash); }
 
 .md-strong { font-weight: 700; }
 .md-em { font-style: italic; }

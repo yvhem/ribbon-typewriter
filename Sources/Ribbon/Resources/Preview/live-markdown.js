@@ -24,7 +24,7 @@ window.ribbonMarkdown = (() => {
         return pieces.join("");
     }
 
-    function formatting(doc, source, equations) {
+    function formatting(doc, source, equations, tables) {
         const lineStyles = new Map();
         const spans = [];
         const markers = [];
@@ -45,6 +45,7 @@ window.ribbonMarkdown = (() => {
         parser.parse(withoutMath(source, equations)).iterate({
             enter(ref) {
                 const { name, from, to, node } = ref;
+                if (tables.some(table => from >= table.from && to <= table.to)) return false;
                 const kind = inlineStyles[name];
                 if (kind) {
                     const [style, token] = kind;
