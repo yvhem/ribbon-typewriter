@@ -1,4 +1,4 @@
-export { Annotation, Compartment, EditorSelection, EditorState, StateField, Transaction } from "@codemirror/state";
+export { Annotation, Compartment, EditorSelection, EditorState, StateField, Transaction, findClusterBreak } from "@codemirror/state";
 export { Decoration, EditorView, WidgetType, keymap, lineNumbers } from "@codemirror/view";
 export { defaultKeymap, history, indentWithTab, redo, undo } from "@codemirror/commands";
 export { pythonLanguage } from "@codemirror/lang-python";

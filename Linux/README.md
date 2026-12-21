@@ -3,7 +3,7 @@
 Install the `.deb` from its download directory, then open Ribbon from the application launcher or run `ribbon` in a terminal.
 
 ```sh
-sudo apt install ./ribbon_1.4-1_all.deb
+sudo apt install ./ribbon_1.4.1-1_all.deb
 ```
 
 The package targets Ubuntu 26.04 LTS. It also uses dependencies available on Ubuntu 24.04 LTS and updated Ubuntu 22.04 LTS. Install updates first on an older Ubuntu installation so APT can resolve the WebKit dependency. The package is architecture-independent and uses Ubuntu's native system libraries.

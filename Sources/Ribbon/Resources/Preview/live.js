@@ -4,7 +4,7 @@
     const {
         Annotation, Compartment, Decoration, EditorSelection, EditorState, EditorView, StateField, WidgetType,
         closeSearchPanel, defaultKeymap, findNext, findPrevious, keymap, openSearchPanel, search,
-        classHighlighter, history, indentUnit, indentWithTab, lineNumbers, pythonLanguage,
+        classHighlighter, findClusterBreak, history, indentUnit, indentWithTab, lineNumbers, pythonLanguage,
         redo, syntaxHighlighting, undo, Vim, vim
     } = RibbonEditor;
     const markdown = window.ribbonMath.createMarkdown();
@@ -202,6 +202,54 @@
         provide: field => EditorView.decorations.from(field, value => value.decorations)
     });
 
+    function moveLiveLine(view, direction, extend = false) {
+        const { state } = view;
+        const formatted = state.field(renderingField, false);
+        if (!formatted) return false;
+        const forward = direction > 0;
+        const { doc } = state;
+        const ranges = state.selection.ranges.map(range => {
+            if (!extend && !range.empty) return EditorSelection.cursor(forward ? range.to : range.from);
+            if (extend && range.undirectional && (range.head >= range.anchor) !== forward) {
+                range = EditorSelection.range(range.head, range.anchor);
+            }
+            const line = doc.lineAt(range.head);
+            const adjacent = line.number + direction;
+            const moved = view.inView ? view.moveVertically(range, forward) : range;
+            let target = doc.lineAt(moved.head);
+            let head = moved.head;
+            // The visual motion can jump from one edge of a rendered block
+            // to the other. Step into its source while keeping soft wrapping.
+            if ((target.number - line.number) * direction > 1 || (head - range.head) * direction <= 0) {
+                if (adjacent >= 1 && adjacent <= doc.lines) {
+                    target = doc.line(adjacent);
+                    const column = Math.min(range.head - line.from, target.length);
+                    head = target.from + (column > 0 ? findClusterBreak(target.text, column - 1, true, true) : 0);
+                } else {
+                    target = line;
+                    head = forward ? line.to : line.from;
+                }
+            }
+            if (target.number !== line.number) {
+                const atEdge = block => head === block.from || head === block.to;
+                const block = formatted.tables.find(atEdge)
+                    ?? formatted.matches.find(match => match.block && match.render.html && atEdge(match));
+                if (block) {
+                    const column = head - target.from;
+                    head = target.from + findClusterBreak(target.text, column, head === block.from, true);
+                }
+            }
+            return extend
+                ? EditorSelection.range(range.anchor, head, moved.goalColumn, undefined, moved.assoc)
+                : EditorSelection.cursor(head, moved.assoc, undefined, moved.goalColumn);
+        });
+        const selection = EditorSelection.create(ranges, state.selection.mainIndex);
+        if (!selection.eq(state.selection, true)) {
+            view.dispatch({ selection, scrollIntoView: true, userEvent: "select" });
+        }
+        return true;
+    }
+
     function range(selection) {
         return { from: selection.main.from, to: selection.main.to };
     }
@@ -358,6 +406,8 @@
                     { key: "Mod-g", run: findNext },
                     { key: "Mod-Shift-g", run: findPrevious },
                     { key: "Escape", run: editor => closeSearchPanel(editor) || (command("escape"), true) },
+                    { key: "ArrowUp", run: editor => moveLiveLine(editor, -1), shift: editor => moveLiveLine(editor, -1, true) },
+                    { key: "ArrowDown", run: editor => moveLiveLine(editor, 1), shift: editor => moveLiveLine(editor, 1, true) },
                     ...(python ? [indentWithTab] : []),
                     ...defaultKeymap
                 ])
