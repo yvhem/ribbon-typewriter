@@ -101,6 +101,7 @@ window.ribbonMarkdown = (() => {
 
     class ListBullet extends WidgetType {
         eq() { return true; }
+        ignoreEvent() { return false; }
         toDOM() {
             const bullet = document.createElement("span");
             bullet.className = "md-bullet";

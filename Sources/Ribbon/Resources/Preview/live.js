@@ -124,6 +124,7 @@
             const container = document.createElement("div");
             container.className = "live-table";
             container.innerHTML = this.html;
+            const table = container.querySelector("table");
             container.title = "Click to edit the Markdown table";
             container.tabIndex = 0;
             container.setAttribute("aria-label", "Markdown table. Press Enter to edit.");
@@ -136,8 +137,9 @@
             };
             container.addEventListener("mousedown", event => {
                 if (event.button !== 0 || event.shiftKey) return;
-                const row = event.target.closest("tr");
-                if (!row) return;
+                const row = event.target.closest("tr")
+                    ?? Array.from(table.rows).find(row => event.clientY <= row.getBoundingClientRect().bottom)
+                    ?? table.rows[table.rows.length - 1];
                 event.preventDefault();
                 edit(row.rowIndex);
             });

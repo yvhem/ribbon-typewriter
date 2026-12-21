@@ -8,11 +8,10 @@ body {
 #editor, .cm-editor { height: 100%; }
 .cm-editor.cm-focused { outline: none; }
 .cm-content {
-    flex: 0 1 722px !important;
+    flex: 1 1 auto !important;
     width: 100%;
     min-width: 0;
-    margin-inline: auto !important;
-    padding: 49px 25px 85px !important;
+    padding: 49px max(25px, calc((100% - 672px) / 2)) 85px !important;
     font-family: "Courier New", ui-monospace, Menlo, monospace;
     font-size: var(--editor-size, 17px);
     line-height: 1.62;
@@ -40,7 +39,7 @@ body {
 .live-equation-block { overflow-x: auto; padding: 0 0 2px; }
 .live-equation-block .katex-display { margin: .48em 0; overflow: visible; }
 .live-equation-invalid { text-decoration: underline dotted var(--error); text-underline-offset: .24em; }
-.live-table { overflow-x: auto; margin-block: .35em; }
+.live-table { cursor: text; overflow-x: auto; margin-block: .35em; }
 .live-table table { display: table; width: max-content; margin: 0; }
 .live-table th { background: var(--wash); }
 

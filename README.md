@@ -8,13 +8,13 @@ Ribbon is an open-source typewriter-style editor for macOS and Ubuntu. Write Mar
 
 | Platform | Installer | Compatibility |
 | --- | --- | --- |
-| Ubuntu | [Ribbon 1.4.1 (.deb)](https://github.com/yvhem/ribbon-typewriter/releases/download/v1.4.1/ribbon_1.4.1-1_all.deb) | Ubuntu 26.04, 24.04, and 22.04 LTS |
+| Ubuntu | [Ribbon 1.4.2 (.deb)](https://github.com/yvhem/ribbon-typewriter/releases/download/v1.4.2/ribbon_1.4.2-1_all.deb) | Ubuntu 26.04, 24.04, and 22.04 LTS |
 | macOS | [Ribbon 1.0 (.zip)](https://github.com/yvhem/ribbon-typewriter/releases/download/v1.0.0/Ribbon-macOS.zip) | macOS 14 or later, Apple silicon and Intel |
 
 On **Ubuntu**, install the package from the download directory and open Ribbon from the application launcher.
 
 ```sh
-sudo apt install ./ribbon_1.4.1-1_all.deb
+sudo apt install ./ribbon_1.4.2-1_all.deb
 ```
 
 On **macOS**, unzip the download and move **Ribbon.app** to Applications. The 1.0 build is ad-hoc signed. [Build from source](#build-from-source) for the current macOS features described below.
